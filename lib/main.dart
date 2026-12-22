@@ -113,6 +113,7 @@ class _SmartGreenAppState extends State<SmartGreenApp> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
+        fontFamily: 'Nunito',
         scaffoldBackgroundColor: AppColors.creamBackground,
         colorScheme: ColorScheme.fromSeed(
           seedColor: AppColors.freshGreen,

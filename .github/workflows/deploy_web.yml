@@ -26,8 +26,17 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Prepare Firebase config template for CI build
-        run: cp lib/firebase_options.example.dart lib/firebase_options.dart
+      - name: Prepare Firebase config securely from GitHub Secrets (no keys in repo)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          cp lib/firebase_options.example.dart lib/firebase_options.dart
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "Injected android/app/google-services.json from GitHub Secrets."
+          else
+            echo "Note: GOOGLE_SERVICES_JSON secret not set yet; building APK without Firebase Android config."
+          fi
 
       - name: Install dependencies
         run: flutter pub get
