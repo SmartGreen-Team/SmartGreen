@@ -201,7 +201,7 @@ lib/
 |---|---|---|
 | **Diana** | [@diakitchq](https://github.com/diakitchq) | UI/UX вёрстка экранов по Figma, стили и шрифты, подготовка отчётов недели 3 |
 | **Raikhan** | [@rsakhtashevaa09-sys](https://github.com/rsakhtashevaa09-sys) | Экран настроек (`SettingsScreen`), профиль, Firebase конфигурация |
-| **Assylai** | [@aamirzhanova24-hub](https://github.com/aamirzhanova24-hub) | Разработка Data Layer (`GreenhouseService`), подключение Cloud Firestore |
+| **Assylai** | [@aamirzhanovna24-hub](https://github.com/aamirzhanovna24-hub) | Разработка Data Layer (`GreenhouseService`), подключение Cloud Firestore |
 | **Moldir** | [@sususupernova25](https://github.com/sususupernova25) | Заполнение базы данных тестовой историей и аномалией (`seed_firestore.py`), экраны `HistoryScreen` и `AlertsScreen` |
 
 ---

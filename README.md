@@ -14,7 +14,7 @@ Student project, APEC PetroTechnic.
 |---|---|---|
 | Diana | [@diakitchq](https://github.com/diakitchq) | UI/UX design, Figma, documentation |
 | Raikhan | [@rsakhtashevaa09-sys](https://github.com/rsakhtashevaa09-sys) | Login, settings, Firebase Authentication |
-| Assylai | [@aamirzhanova24-hub](https://github.com/aamirzhanova24-hub) | Dashboard, device control, data layer |
+| Assylai | [@aamirzhanovna24-hub](https://github.com/aamirzhanovna24-hub) | Dashboard, device control, data layer |
 | Moldir | [@sususupernova25](https://github.com/sususupernova25) | Automation rules, alerts, history charts |
 
 ---
