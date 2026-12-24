@@ -45,3 +45,7 @@
 Вклад по модулю M1 
 Проверена работа Firebase Authentication (Email/Password) для аккаунтов alex.morgan@dacha.kz и dana.serik@dacha.kz.
 Проверена ошибка входа при неверном пароле (Wrong key!) и изоляция второго пользователя по ownerId.
+
+Вклад по модулям M2–M3 
+Проверено живое обновление 5 датчиков на экране HomeScreen через поток readings/current.snapshots().
+Проверено переключение всех 3 устройств на ControlScreen с сохранением в devices/ за < 1 сек.
