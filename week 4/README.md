@@ -42,3 +42,6 @@
 3. **Где проверяется логин и пароль?**  
    Логин и пароль проверяются в отдельном сервисе слоя данных — **`lib/services/auth_service.dart`** (метод `signIn()`). Там поддерживается Firebase Authentication и проверка хеша пароля по коллекции `users/` в Firestore, после чего `GreenhouseService.bindUser()` загружает только ту теплицу, у которой `ownerId` совпадает с ID вошедшего пользователя.
 
+Вклад по модулю M1 
+Проверена работа Firebase Authentication (Email/Password) для аккаунтов alex.morgan@dacha.kz и dana.serik@dacha.kz.
+Проверена ошибка входа при неверном пароле (Wrong key!) и изоляция второго пользователя по ownerId.
