@@ -1,9 +1,45 @@
 import 'package:flutter/material.dart';
+import '../services/connectivity_service.dart';
 import '../theme/app_colors.dart';
 
-/// M8 Failure Handling — Clear "No connection to greenhouse" screen
-class NoConnectionScreen extends StatelessWidget {
+/// M8 Failure Handling — Clear "Signal lost. Plants are fine" screen (matches Week 2 Figma Slide 9)
+class NoConnectionScreen extends StatefulWidget {
   const NoConnectionScreen({super.key});
+
+  @override
+  State<NoConnectionScreen> createState() => _NoConnectionScreenState();
+}
+
+class _NoConnectionScreenState extends State<NoConnectionScreen> {
+  final ConnectivityService _connectivity = ConnectivityService();
+  bool _checking = false;
+
+  Future<void> _retry() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    setState(() => _checking = true);
+    _connectivity.setSimulatedOffline(false);
+    final bool ok = await _connectivity.checkNow();
+    if (!mounted) return;
+    setState(() => _checking = false);
+
+    if (ok) {
+      nav.pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('✅ Connection restored! Synced with Cloud Firestore.'),
+          backgroundColor: AppColors.freshGreen,
+        ),
+      );
+    } else {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Still offline — waiting for internet to return...'),
+          backgroundColor: AppColors.warningText,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,7 +51,7 @@ class NoConnectionScreen extends StatelessWidget {
         title: const Text(
           'Connection Status',
           style: TextStyle(
-            color: AppColors.textDark,
+            color: AppColors.primaryGreen,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -29,7 +65,7 @@ class NoConnectionScreen extends StatelessWidget {
             children: [
               Container(
                 padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   color: AppColors.warningBackground,
                   shape: BoxShape.circle,
                 ),
@@ -41,17 +77,17 @@ class NoConnectionScreen extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               const Text(
-                'No connection to greenhouse',
+                'Signal lost. Plants are fine.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textDark,
+                  color: AppColors.primaryGreen,
                 ),
               ),
               const SizedBox(height: 10),
               const Text(
-                'Showing last cached readings. Automatic rules continue running on the greenhouse server and the app will reconnect automatically.',
+                'No connection to greenhouse. Showing last known cached data; local automatic routines keep running and the app will recover automatically once internet returns.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -61,25 +97,24 @@ class NoConnectionScreen extends StatelessWidget {
               ),
               const SizedBox(height: 28),
               ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('✅ Reconnected to Cloud Firestore (smartgreen-b9cbe)'),
-                      backgroundColor: AppColors.primaryGreen,
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.refresh, color: Colors.white),
-                label: const Text(
-                  'Retry Connection',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                onPressed: _checking ? null : _retry,
+                icon: _checking
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.refresh, color: Colors.white),
+                label: Text(
+                  _checking ? 'Checking Connection...' : 'Retry connection',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryGreen,
+                  backgroundColor: AppColors.freshGreen,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 28, vertical: 14),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),

@@ -30,8 +30,10 @@ class GreenhouseInfo {
   }
 }
 
-/// Data Layer for SmartGreen (Week 4: Per-user greenhouse isolation + M2/M3 live streams)
-/// Completely decoupled from UI widgets.
+/// Data Layer for SmartGreen (Weeks 3–6)
+/// Handles: M1 Owner Isolation, M2 Live Readings, M3 Device Control,
+/// M4 Automatic Rules Engine, M5 Real-Time Alerts, M6 History, M7 Settings,
+/// and Week 6 Resource Savings & Crop Profiles.
 class GreenhouseService {
   static final GreenhouseService _instance = GreenhouseService._internal();
   factory GreenhouseService() => _instance;
@@ -43,13 +45,17 @@ class GreenhouseService {
   GreenhouseInfo? _currentInfo;
   bool _isLoadingGreenhouse = false;
 
-  // In-memory state cache for instant UI responsiveness
+  // Deduplication tracking so alerts/rules don't spam repeatedly for same value
+  final Map<String, double> _lastAlertedValues = {};
+
+  // In-memory state cache (used for Optimistic UI + M8 Offline cache)
   late SensorReadings _currentReadings;
   late List<DeviceItem> _currentDevices;
   late List<AlertNotice> _currentAlerts;
   late List<HistoryEntry> _currentHistory;
+  late GreenhouseSettings _currentSettings;
+  late List<GreenhouseEvent> _currentEvents;
 
-  // Active Firestore subscriptions (cancelled cleanly on logout / user switch)
   final List<StreamSubscription<dynamic>> _subscriptions = [];
 
   // Broadcast controllers
@@ -63,6 +69,16 @@ class GreenhouseService {
       StreamController<List<AlertNotice>>.broadcast();
   final StreamController<List<HistoryEntry>> _historyController =
       StreamController<List<HistoryEntry>>.broadcast();
+  final StreamController<GreenhouseSettings> _settingsController =
+      StreamController<GreenhouseSettings>.broadcast();
+  final StreamController<List<GreenhouseEvent>> _eventsController =
+      StreamController<List<GreenhouseEvent>>.broadcast();
+
+  // M4 & M5 Live Notification Streams (heard globally on every screen!)
+  final StreamController<AlertNotice> _liveAlertBannerController =
+      StreamController<AlertNotice>.broadcast();
+  final StreamController<String> _automationNoticeController =
+      StreamController<String>.broadcast();
 
   GreenhouseService._internal() {
     _initializeDefaults();
@@ -70,9 +86,12 @@ class GreenhouseService {
 
   String? get activeGreenhouseId => _activeGreenhouseId;
   GreenhouseInfo? get currentInfo => _currentInfo;
+  GreenhouseSettings get currentSettings => _currentSettings;
+  SensorReadings get currentReadings => _currentReadings;
   bool get isLoadingGreenhouse => _isLoadingGreenhouse;
 
   void _initializeDefaults() {
+    _currentSettings = const GreenhouseSettings();
     _currentReadings = SensorReadings(
       temperature: 24.6,
       airHumidity: 68.0,
@@ -134,14 +153,25 @@ class GreenhouseService {
         airHumidity: 66.0,
       );
     });
+
+    _currentEvents = [
+      GreenhouseEvent(
+        id: 'ev_1',
+        device: 'irrigation',
+        action: 'auto_on',
+        userId: 'automation',
+        litersUsed: 10.0,
+        createdAt: now.subtract(const Duration(hours: 3)),
+      ),
+    ];
   }
 
-  /// Binds Firestore listeners strictly to the greenhouse owned by `user.uid` (M1 Isolation).
-  /// Returns `true` if a greenhouse belongs to this user, `false` otherwise.
+  /// M1 Isolation: loads ONLY the greenhouse where `ownerId == user.uid`
   Future<bool> bindUser(AppUser user) async {
     await clearUser();
     _activeUserId = user.uid;
     _isLoadingGreenhouse = true;
+    _lastAlertedValues.clear();
 
     try {
       final query = await _firestore
@@ -151,7 +181,6 @@ class GreenhouseService {
           .get();
 
       if (query.docs.isEmpty) {
-        // Second account / new user does NOT see another owner's greenhouse!
         _activeGreenhouseId = null;
         _currentInfo = null;
         _isLoadingGreenhouse = false;
@@ -170,7 +199,6 @@ class GreenhouseService {
     } catch (e) {
       debugPrint('Error finding user greenhouse: $e');
       _isLoadingGreenhouse = false;
-      // Offline fallback only for Alex's known greenhouse
       if (user.uid == 'alex_morgan') {
         _activeGreenhouseId = 'smartgreen_1';
         _currentInfo = const GreenhouseInfo(
@@ -191,7 +219,6 @@ class GreenhouseService {
     }
   }
 
-  /// Clears all active listeners when signing out
   Future<void> clearUser() async {
     for (final sub in _subscriptions) {
       await sub.cancel();
@@ -200,12 +227,13 @@ class GreenhouseService {
     _activeGreenhouseId = null;
     _activeUserId = null;
     _currentInfo = null;
+    _lastAlertedValues.clear();
     _infoController.add(null);
   }
 
   void _subscribeToGreenhouse(String greenhouseId) {
     try {
-      // 0. Root greenhouse metadata (mode, awayMode, name)
+      // 0. Greenhouse metadata (mode, awayMode, name)
       _subscriptions.add(
         _firestore
             .collection('greenhouses')
@@ -216,13 +244,14 @@ class GreenhouseService {
             if (doc.exists && doc.data() != null) {
               _currentInfo = GreenhouseInfo.fromMap(doc.id, doc.data()!);
               _infoController.add(_currentInfo);
+              _evaluateAutomationRules();
             }
           },
           onError: (err) => debugPrint('Greenhouse meta stream note: $err'),
         ),
       );
 
-      // 1. Current sensor readings (M2 Dashboard live stream)
+      // 1. Live Sensor Readings (M2) -> triggers M4 Automation & M5 Alerts!
       _subscriptions.add(
         _firestore
             .collection('greenhouses')
@@ -235,13 +264,15 @@ class GreenhouseService {
             if (doc.exists && doc.data() != null) {
               _currentReadings = SensorReadings.fromMap(doc.data()!);
               _readingsController.add(_currentReadings);
+              _evaluateAutomationRules();
+              _evaluateLiveAlerts();
             }
           },
           onError: (err) => debugPrint('Sensor stream fallback active: $err'),
         ),
       );
 
-      // 2. Controllable devices (M3 Control live stream)
+      // 2. Controllable Devices (M3)
       _subscriptions.add(
         _firestore
             .collection('greenhouses')
@@ -280,9 +311,11 @@ class GreenhouseService {
             .listen(
           (snapshot) {
             if (snapshot.docs.isNotEmpty) {
-              _currentAlerts = snapshot.docs
+              final loaded = snapshot.docs
                   .map((doc) => AlertNotice.fromMap(doc.id, doc.data()))
                   .toList();
+              loaded.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+              _currentAlerts = loaded;
               _alertsController.add(List.from(_currentAlerts));
             }
           },
@@ -290,7 +323,7 @@ class GreenhouseService {
         ),
       );
 
-      // 4. 7-day History (M6)
+      // 4. 7-Day History (M6)
       _subscriptions.add(
         _firestore
             .collection('greenhouses')
@@ -310,11 +343,226 @@ class GreenhouseService {
           onError: (err) => debugPrint('History stream fallback active: $err'),
         ),
       );
+
+      // 5. Settings (M7) -> immediately updates M4 Automation thresholds!
+      _subscriptions.add(
+        _firestore
+            .collection('greenhouses')
+            .doc(greenhouseId)
+            .collection('settings')
+            .doc('main')
+            .snapshots()
+            .listen(
+          (doc) {
+            if (doc.exists && doc.data() != null) {
+              _currentSettings = GreenhouseSettings.fromMap(doc.data()!);
+              _settingsController.add(_currentSettings);
+              _evaluateAutomationRules();
+              _evaluateLiveAlerts();
+            }
+          },
+          onError: (err) => debugPrint('Settings stream note: $err'),
+        ),
+      );
+
+      // 6. Events Log (Week 6 Resource Savings live calculation)
+      _subscriptions.add(
+        _firestore
+            .collection('greenhouses')
+            .doc(greenhouseId)
+            .collection('events')
+            .snapshots()
+            .listen(
+          (snapshot) {
+            if (snapshot.docs.isNotEmpty) {
+              final evs = snapshot.docs
+                  .map((doc) => GreenhouseEvent.fromMap(doc.id, doc.data()))
+                  .toList();
+              evs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+              _currentEvents = evs;
+              _eventsController.add(List.from(_currentEvents));
+            }
+          },
+          onError: (err) => debugPrint('Events stream note: $err'),
+        ),
+      );
     } catch (e) {
       debugPrint('GreenhouseService subscription notice: $e');
     }
   }
 
+  /// M4 AUTOMATIC RULES ENGINE
+  /// Evaluates live sensor values against current M7 settings whenever mode == 'auto'.
+  Future<void> _evaluateAutomationRules() async {
+    if (_activeGreenhouseId == null) return;
+    if ((_currentInfo?.mode ?? 'auto') != 'auto') return;
+
+    final readings = _currentReadings;
+    final settings = _currentSettings;
+
+    bool deviceState(String id) {
+      final idx = _currentDevices.indexWhere((d) => d.id == id);
+      return idx != -1 ? _currentDevices[idx].state : false;
+    }
+
+    // Rule 1: Soil Moisture < minSoilMoisture -> Irrigation ON (hysteresis +10% -> OFF)
+    final bool irrigationOn = deviceState('irrigation');
+    if (readings.soilMoisture < settings.minSoilMoisture && !irrigationOn) {
+      await toggleDevice('irrigation', true, source: 'auto_rule');
+      _automationNoticeController.add(
+        '🤖 Auto Rule: Soil ${readings.soilMoisture.toStringAsFixed(0)}% < ${settings.minSoilMoisture.toStringAsFixed(0)}% → Irrigation turned ON',
+      );
+    } else if (readings.soilMoisture >= settings.minSoilMoisture + 10 && irrigationOn) {
+      await toggleDevice('irrigation', false, source: 'auto_rule');
+      _automationNoticeController.add(
+        '🤖 Auto Rule: Soil healthy (${readings.soilMoisture.toStringAsFixed(0)}%) → Irrigation turned OFF',
+      );
+    }
+
+    // Rule 2: Temperature > maxTemp -> Roof Ventilation ON (hysteresis -3°C -> OFF)
+    final bool ventsOn = deviceState('ventilation');
+    if (readings.temperature > settings.maxTemp && !ventsOn) {
+      await toggleDevice('ventilation', true, source: 'auto_rule');
+      _automationNoticeController.add(
+        '🤖 Auto Rule: Temp ${settings.formatTemp(readings.temperature)} > ${settings.formatTemp(settings.maxTemp)} → Roof Vents OPENED',
+      );
+    } else if (readings.temperature <= settings.maxTemp - 3 && ventsOn) {
+      await toggleDevice('ventilation', false, source: 'auto_rule');
+      _automationNoticeController.add(
+        '🤖 Auto Rule: Temp normal (${settings.formatTemp(readings.temperature)}) → Roof Vents CLOSED',
+      );
+    }
+
+    // Rule 3: Light < minLight -> Grow Lighting ON
+    final bool lightsOn = deviceState('lighting');
+    if (readings.lightKlx < settings.minLight && !lightsOn) {
+      await toggleDevice('lighting', true, source: 'auto_rule');
+      _automationNoticeController.add(
+        '🤖 Auto Rule: Light ${readings.lightKlx.toStringAsFixed(1)} klx < ${settings.minLight.toStringAsFixed(1)} klx → Grow Lights ON',
+      );
+    } else if (readings.lightKlx >= settings.minLight + 3 && lightsOn) {
+      await toggleDevice('lighting', false, source: 'auto_rule');
+    }
+  }
+
+  /// M5 LIVE ALERT ENGINE
+  /// Detects EVERY out-of-range parameter, saves to Firestore `alerts/`, and emits global alert banner.
+  Future<void> _evaluateLiveAlerts() async {
+    if (_activeGreenhouseId == null) return;
+    final r = _currentReadings;
+    final s = _currentSettings;
+
+    // 1. High Temperature Alert (e.g. 45°C defense step!)
+    if (r.temperature > s.maxTemp) {
+      if (_lastAlertedValues['temp'] != r.temperature) {
+        _lastAlertedValues['temp'] = r.temperature;
+        await _raiseAlert(
+          id: 'live_temp_high',
+          type: 'critical',
+          title: 'Overheating: ${s.formatTemp(r.temperature)}!',
+          message:
+              'Air temperature reached ${s.formatTemp(r.temperature)} (above limit ${s.formatTemp(s.maxTemp)}). Open roof vents immediately.',
+          value: r.temperature,
+        );
+      }
+    } else {
+      _lastAlertedValues.remove('temp');
+    }
+
+    // 2. Low Soil Moisture Alert (e.g. 20% defense step!)
+    if (r.soilMoisture < s.minSoilMoisture) {
+      if (_lastAlertedValues['soil'] != r.soilMoisture) {
+        _lastAlertedValues['soil'] = r.soilMoisture;
+        await _raiseAlert(
+          id: 'live_soil_low',
+          type: 'warning',
+          title: 'Dry Soil: ${r.soilMoisture.toStringAsFixed(0)}%',
+          message:
+              'Soil moisture fell to ${r.soilMoisture.toStringAsFixed(0)}% (below minimum ${s.minSoilMoisture.toStringAsFixed(0)}%). Irrigation needed.',
+          value: r.soilMoisture,
+        );
+      }
+    } else {
+      _lastAlertedValues.remove('soil');
+    }
+
+    // 3. High Air Humidity Alert
+    if (r.airHumidity > s.maxHumidity) {
+      if (_lastAlertedValues['humidity'] != r.airHumidity) {
+        _lastAlertedValues['humidity'] = r.airHumidity;
+        await _raiseAlert(
+          id: 'live_humidity_high',
+          type: 'warning',
+          title: 'High Humidity: ${r.airHumidity.toStringAsFixed(0)}%',
+          message:
+              'Air humidity reached ${r.airHumidity.toStringAsFixed(0)}% (above limit ${s.maxHumidity.toStringAsFixed(0)}%). Ventilation recommended.',
+          value: r.airHumidity,
+        );
+      }
+    } else {
+      _lastAlertedValues.remove('humidity');
+    }
+
+    // 4. Low Light Alert
+    if (r.lightKlx < s.minLight) {
+      if (_lastAlertedValues['light'] != r.lightKlx) {
+        _lastAlertedValues['light'] = r.lightKlx;
+        await _raiseAlert(
+          id: 'live_light_low',
+          type: 'info',
+          title: 'Low Light: ${r.lightKlx.toStringAsFixed(1)} klx',
+          message:
+              'Light dropped to ${r.lightKlx.toStringAsFixed(1)} klx (below ${s.minLight.toStringAsFixed(1)} klx). Grow lights recommended.',
+          value: r.lightKlx,
+        );
+      }
+    } else {
+      _lastAlertedValues.remove('light');
+    }
+  }
+
+  Future<void> _raiseAlert({
+    required String id,
+    required String type,
+    required String title,
+    required String message,
+    required double value,
+  }) async {
+    final now = DateTime.now();
+    final alert = AlertNotice(
+      id: id,
+      type: type,
+      title: title,
+      message: message,
+      value: value,
+      createdAt: now,
+    );
+
+    // Update local list immediately & broadcast global in-app alert banner
+    _currentAlerts.removeWhere((a) => a.id == id);
+    _currentAlerts.insert(0, alert);
+    _alertsController.add(List.from(_currentAlerts));
+    _liveAlertBannerController.add(alert);
+
+    final ghId = _activeGreenhouseId;
+    if (ghId == null) return;
+    try {
+      await _firestore
+          .collection('greenhouses')
+          .doc(ghId)
+          .collection('alerts')
+          .doc(id)
+          .set({
+        'type': type,
+        'title': title,
+        'message': message,
+        'value': value,
+        'createdAt': now.toIso8601String(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  // Streams
   Stream<GreenhouseInfo?> getGreenhouseInfoStream() async* {
     yield _currentInfo;
     yield* _infoController.stream;
@@ -340,6 +588,22 @@ class GreenhouseService {
     yield* _alertsController.stream;
   }
 
+  Stream<GreenhouseSettings> getSettingsStream() async* {
+    yield _currentSettings;
+    yield* _settingsController.stream;
+  }
+
+  Stream<List<GreenhouseEvent>> getEventsStream() async* {
+    yield List.from(_currentEvents);
+    yield* _eventsController.stream;
+  }
+
+  Stream<AlertNotice> getLiveAlertBannerStream() =>
+      _liveAlertBannerController.stream;
+
+  Stream<String> getAutomationNoticeStream() =>
+      _automationNoticeController.stream;
+
   /// Updates Away Mode in Firestore
   Future<bool> setAwayMode(bool enabled) async {
     final ghId = _activeGreenhouseId;
@@ -348,15 +612,17 @@ class GreenhouseService {
         id: _currentInfo!.id,
         ownerId: _currentInfo!.ownerId,
         name: _currentInfo!.name,
-        mode: _currentInfo!.mode,
+        mode: enabled ? 'auto' : _currentInfo!.mode,
         awayMode: enabled,
       );
       _infoController.add(_currentInfo);
+      if (enabled) _evaluateAutomationRules();
     }
     if (ghId == null) return false;
     try {
       await _firestore.collection('greenhouses').doc(ghId).set({
         'awayMode': enabled,
+        if (enabled) 'mode': 'auto',
       }, SetOptions(merge: true));
       return true;
     } catch (e) {
@@ -365,7 +631,7 @@ class GreenhouseService {
     }
   }
 
-  /// Updates Operating Mode ('manual' | 'auto') in Firestore
+  /// Updates Operating Mode ('manual' | 'auto') in Firestore & evaluates rules if auto
   Future<bool> setOperatingMode(String mode) async {
     final ghId = _activeGreenhouseId;
     if (_currentInfo != null) {
@@ -377,6 +643,9 @@ class GreenhouseService {
         awayMode: _currentInfo!.awayMode,
       );
       _infoController.add(_currentInfo);
+    }
+    if (mode == 'auto') {
+      await _evaluateAutomationRules();
     }
     if (ghId == null) return false;
     try {
@@ -390,13 +659,15 @@ class GreenhouseService {
     }
   }
 
-  /// M3 Control: Toggles device state, persists to Firestore within 5s, and logs an event.
-  /// Returns `true` if confirmed saved to Firestore.
-  Future<bool> toggleDevice(String deviceId, bool newState) async {
+  /// M3 Control: toggles device state, persists to Firestore & logs event
+  Future<bool> toggleDevice(
+    String deviceId,
+    bool newState, {
+    String source = 'user',
+  }) async {
     final ghId = _activeGreenhouseId;
     final now = DateTime.now();
 
-    // 1. Optimistic local state update (0ms UI feedback)
     final index = _currentDevices.indexWhere((d) => d.id == deviceId);
     if (index != -1) {
       final existing = _currentDevices[index];
@@ -411,7 +682,6 @@ class GreenhouseService {
 
     if (ghId == null) return false;
 
-    // 2. Persist state to Firestore `devices/{deviceId}` & log to `events/`
     try {
       await _firestore
           .collection('greenhouses')
@@ -429,10 +699,12 @@ class GreenhouseService {
           .collection('events')
           .add({
         'device': deviceId,
-        'action': newState ? 'on' : 'off',
-        'userId': _activeUserId ?? 'unknown',
+        'action': source == 'auto_rule'
+            ? (newState ? 'auto_on' : 'auto_off')
+            : (newState ? 'on' : 'off'),
+        'userId': source == 'auto_rule' ? 'automation' : (_activeUserId ?? 'user'),
         'createdAt': now.toIso8601String(),
-        'litersUsed': 0.0,
+        'litersUsed': (deviceId == 'irrigation' && newState) ? 6.0 : 0.0,
       });
 
       return true;
@@ -442,7 +714,7 @@ class GreenhouseService {
     }
   }
 
-  /// Quick action: Trigger manual watering burst & log liters used
+  /// Quick manual watering burst
   Future<bool> triggerQuickWatering({double liters = 10.0}) async {
     final ghId = _activeGreenhouseId;
     final now = DateTime.now();
@@ -484,28 +756,28 @@ class GreenhouseService {
     }
   }
 
-  /// Persist automation thresholds to settings/main (matches Week 2 Firestore schema)
-  Future<void> saveSettings({
-    required double maxTemp,
-    required double minSoilMoisture,
-    required bool isCelsius,
-  }) async {
+  /// M7 Settings: saves validated settings to `settings/main` and IMMEDIATELY re-evaluates M4 rules!
+  Future<bool> saveSettings(GreenhouseSettings newSettings) async {
+    _currentSettings = newSettings;
+    _settingsController.add(_currentSettings);
+
+    // Immediately apply new thresholds to automation & alerts (Defense Step 4!)
+    await _evaluateAutomationRules();
+    await _evaluateLiveAlerts();
+
     final ghId = _activeGreenhouseId;
-    if (ghId == null) return;
+    if (ghId == null) return false;
     try {
       await _firestore
           .collection('greenhouses')
           .doc(ghId)
           .collection('settings')
           .doc('main')
-          .set({
-        'maxTemp': maxTemp,
-        'minSoilMoisture': minSoilMoisture,
-        'units': isCelsius ? 'celsius' : 'fahrenheit',
-        'updatedAt': DateTime.now().toIso8601String(),
-      }, SetOptions(merge: true));
+          .set(newSettings.toMap(), SetOptions(merge: true));
+      return true;
     } catch (e) {
       debugPrint('Settings save note: $e');
+      return false;
     }
   }
 }

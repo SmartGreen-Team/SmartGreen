@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import '../models/greenhouse_models.dart';
 import '../services/greenhouse_service.dart';
 import '../theme/app_colors.dart';
 
-/// Plant Detail Screen (matches SmartGreen Figma Plant Detail view)
+/// Plant Detail Screen + Agro-Intelligence Crop Preset applier (Week 6 track!)
 class PlantDetailScreen extends StatefulWidget {
   final String title;
   final String subtitle;
@@ -32,6 +33,21 @@ class PlantDetailScreen extends StatefulWidget {
 class _PlantDetailScreenState extends State<PlantDetailScreen> {
   final GreenhouseService _service = GreenhouseService();
   bool _isWatering = false;
+  bool _isApplyingPreset = false;
+
+  double get _presetMaxTemp {
+    final t = widget.title.toLowerCase();
+    if (t.contains('basil')) return 27.0;
+    if (t.contains('roma')) return 29.0;
+    return 30.0;
+  }
+
+  double get _presetMinSoil {
+    final t = widget.title.toLowerCase();
+    if (t.contains('basil')) return 45.0;
+    if (t.contains('roma')) return 40.0;
+    return 35.0;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +59,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
         title: Text(
           widget.title,
           style: const TextStyle(
-            color: AppColors.textDark,
+            color: AppColors.primaryGreen,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -52,7 +68,6 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         children: [
-          // Hero Card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -67,7 +82,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
                     color: Colors.white.withOpacity(0.15),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Icon(Icons.eco, color: Colors.white, size: 34),
+                  child: const Icon(Icons.eco, color: AppColors.sunnyYellow, size: 34),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -85,10 +100,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
                       const SizedBox(height: 4),
                       Text(
                         widget.subtitle,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 13,
-                        ),
+                        style: const TextStyle(color: Colors.white70, fontSize: 13),
                       ),
                       const SizedBox(height: 8),
                       Container(
@@ -121,7 +133,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
-              color: AppColors.textDark,
+              color: AppColors.primaryGreen,
             ),
           ),
           const SizedBox(height: 12),
@@ -129,13 +141,13 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
           Row(
             children: [
               Expanded(
-                child: _buildDetailTile(
-                    'Health Score', '${widget.healthScore}%', Icons.favorite, Colors.redAccent),
+                child: _buildDetailTile('Health Score', '${widget.healthScore}%',
+                    Icons.favorite, Colors.redAccent),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _buildDetailTile(
-                    'Harvest In', '${widget.harvestInDays} days', Icons.calendar_today, AppColors.amberAccent),
+                child: _buildDetailTile('Harvest In',
+                    '${widget.harvestInDays} days', Icons.calendar_today, AppColors.amberAccent),
               ),
             ],
           ),
@@ -143,8 +155,8 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
           Row(
             children: [
               Expanded(
-                child: _buildDetailTile(
-                    'Soil Moisture', widget.moisture, Icons.water_drop, Colors.blue),
+                child: _buildDetailTile('Soil Moisture', widget.moisture,
+                    Icons.water_drop, Colors.blue),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -156,7 +168,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
 
           const SizedBox(height: 20),
 
-          // Recommended thresholds card (Agro-intelligence track)
+          // Agro-intelligence Crop Preset card
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -164,36 +176,87 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.black12),
             ),
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                const Row(
                   children: [
-                    Icon(Icons.auto_awesome, color: AppColors.primaryGreen, size: 18),
+                    Icon(Icons.auto_awesome,
+                        color: AppColors.freshGreen, size: 18),
                     SizedBox(width: 8),
                     Text(
-                      'Agro-Intelligence Preset',
+                      'Agro-Intelligence Crop Preset',
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                     ),
                   ],
                 ),
-                SizedBox(height: 10),
+                const SizedBox(height: 10),
                 Text(
-                  '• Optimal Temperature: 21°C – 28°C\n'
-                  '• Target Soil Moisture: 55% – 75%\n'
-                  '• Auto-Water Trigger: below 35%\n'
-                  '• Next Scheduled Drip: Today at 18:00 (5 min)',
-                  style: TextStyle(
+                  '• Max Temperature Limit: ${_presetMaxTemp.toInt()} °C\n'
+                  '• Auto-Water Trigger: Soil < ${_presetMinSoil.toInt()}%\n'
+                  '• Applying this preset updates settings/main & M4 automation immediately.',
+                  style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textDark,
                     height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _isApplyingPreset
+                        ? null
+                        : () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            setState(() => _isApplyingPreset = true);
+                            final cur = _service.currentSettings;
+                            await _service.saveSettings(
+                              GreenhouseSettings(
+                                maxTemp: _presetMaxTemp,
+                                minSoilMoisture: _presetMinSoil,
+                                maxHumidity: cur.maxHumidity,
+                                minLight: cur.minLight,
+                                wateringSchedule: cur.wateringSchedule,
+                                isCelsius: cur.isCelsius,
+                                isLiters: cur.isLiters,
+                              ),
+                            );
+                            if (!mounted) return;
+                            setState(() => _isApplyingPreset = false);
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '🌿 Applied ${widget.title} preset: Max ${_presetMaxTemp.toInt()}°C, Min Soil ${_presetMinSoil.toInt()}%',
+                                ),
+                                backgroundColor: AppColors.primaryGreen,
+                              ),
+                            );
+                          },
+                    icon: const Icon(Icons.tune, color: AppColors.primaryGreen),
+                    label: Text(
+                      _isApplyingPreset
+                          ? 'Applying Preset...'
+                          : 'Apply ${widget.title} Preset to Automation',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.primaryGreen,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: AppColors.primaryGreen),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
 
           ElevatedButton.icon(
             onPressed: _isWatering
@@ -206,8 +269,9 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
                     setState(() => _isWatering = false);
                     messenger.showSnackBar(
                       SnackBar(
-                        content: Text('💧 Watered ${widget.title} (5L dispersed)'),
-                        backgroundColor: AppColors.primaryGreen,
+                        content:
+                            Text('💧 Watered ${widget.title} (5L dispersed)'),
+                        backgroundColor: AppColors.freshGreen,
                       ),
                     );
                   },
@@ -217,7 +281,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryGreen,
+              backgroundColor: AppColors.freshGreen,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
@@ -257,7 +321,7 @@ class _PlantDetailScreenState extends State<PlantDetailScreen> {
             style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
-              color: AppColors.textDark,
+              color: AppColors.primaryGreen,
             ),
           ),
         ],

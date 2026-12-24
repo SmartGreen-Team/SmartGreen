@@ -31,6 +31,11 @@ Student project, APEC PetroTechnic.
 - 📋 **Week 3 Defense Guide & Architecture Report:** [week 3/README.md](week%203/README.md)
 - 🔐 **Week 4 Defense Presentation (PDF, 10 slides):** [SmartGreen_Week4_Presentation.pdf](week%204/SmartGreen_Week4_Presentation.pdf)
 - 🔐 **Week 4 Report (M1–M3 Login, Dashboard & Control):** [week 4/README.md](week%204/README.md)
+- ⚡ **Week 5 Defense Presentation (PDF, 10 slides):** [SmartGreen_Week5_Presentation.pdf](week%205/SmartGreen_Week5_Presentation.pdf)
+- ⚡ **Week 5 Report (M4–M8 Automation, Alerts, Charts, Settings, Offline):** [week 5/README.md](week%205/README.md)
+- 🏆 **Week 6 Final Defense Presentation (PDF, 8 slides):** [SmartGreen_Week6_Presentation.pdf](week%206/SmartGreen_Week6_Presentation.pdf)
+- 🏆 **Week 6 Final Report & Demo Video Script:** [week 6/README.md](week%206/README.md) · [week 6/DEMO_VIDEO_SCRIPT.md](week%206/DEMO_VIDEO_SCRIPT.md)
+- 📦 **Installable Android APK:** Built automatically on GitHub Actions (`SmartGreen-Final-APK` artifact in the **Actions** tab)
 - 🎨 **Clickable Prototype (Figma):** [SmartGreen Figma Prototype](https://www.figma.com/design/cvlv7QEPyrq8k96gOdL6Df/SmartGreen-House-DRAM?node-id=0-1&t=jOlUz4dlhIxxs6nY-1)
 - 🎨 **Style Guide (Logo, Colors, Fonts):** [SmartGreen Style Guide](https://www.figma.com/design/cvlv7QEPyrq8k96gOdL6Df/SmartGreen-House-DRAM?node-id=3-6093&t=IPj4AVZUxytpV34P-4) · [Logo](https://www.figma.com/design/cvlv7QEPyrq8k96gOdL6Df/SmartGreen-House-DRAM?node-id=3-6235&t=IPj4AVZUxytpV34P-4)
 
@@ -145,5 +150,5 @@ To test alerts and automation, change values (for example temperature to 45 °C 
 | 2 | Figma prototype, logo and colors, app diagram | Done (Defended) |
 | 3 | App skeleton and database with test data | Done (Defended) |
 | 4 | Login, dashboard, device control (M1–M3) | Done (Ready for defense) |
-| 5 | Automation, alerts, history, settings, no-internet mode (M4–M8) | Planned |
-| 6 | Extra feature, APK, demo video, final defense | Planned |
+| 5 | Automation, alerts, history, settings, no-internet mode (M4–M8) | Done (Ready for defense) |
+| 6 | Extra feature, APK, demo video, final defense | Done (Ready for defense) |

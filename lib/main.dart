@@ -1,19 +1,24 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'firebase_options.dart';
+import 'models/greenhouse_models.dart';
 import 'services/auth_service.dart';
+import 'services/connectivity_service.dart';
 import 'services/greenhouse_service.dart';
 import 'theme/app_colors.dart';
 import 'screens/login_screen.dart';
 import 'screens/no_greenhouse_screen.dart';
+import 'screens/no_connection_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/control_screen.dart';
 import 'screens/plants_screen.dart';
 import 'screens/insights_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/alerts_screen.dart';
+import 'screens/alert_detail_screen.dart';
 import 'screens/settings_screen.dart';
 
 void main() async {
@@ -141,7 +146,66 @@ class MainNavigationShell extends StatefulWidget {
 }
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
+  final GreenhouseService _service = GreenhouseService();
+  final ConnectivityService _connectivity = ConnectivityService();
+
   int _currentIndex = 0;
+  bool _isOnline = true;
+  AlertNotice? _activeAlertBanner;
+
+  StreamSubscription<bool>? _connSub;
+  StreamSubscription<AlertNotice>? _alertSub;
+  StreamSubscription<String>? _autoSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _isOnline = _connectivity.isOnline;
+
+    // M8: Listen to automatic online/offline recovery
+    _connSub = _connectivity.onStatusChanged.listen((online) {
+      if (!mounted) return;
+      final bool recovered = !_isOnline && online;
+      setState(() => _isOnline = online);
+      if (recovered) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Connection restored! Live Firestore sync resumed.'),
+            backgroundColor: AppColors.freshGreen,
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+    });
+
+    // M5: Listen to live out-of-range alerts globally on EVERY screen!
+    _alertSub = _service.getLiveAlertBannerStream().listen((alert) {
+      if (!mounted) return;
+      setState(() => _activeAlertBanner = alert);
+    });
+
+    // M4: Announce automatic rule triggers clearly to the user
+    _autoSub = _service.getAutomationNoticeStream().listen((msg) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: AppColors.primaryGreen,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _connSub?.cancel();
+    _alertSub?.cancel();
+    _autoSub?.cancel();
+    super.dispose();
+  }
 
   void _switchTab(int index) {
     setState(() {
@@ -189,9 +253,119 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: screens,
+      body: Column(
+        children: [
+          // M8 Global Offline Banner (appears automatically on lost internet!)
+          if (!_isOnline)
+            SafeArea(
+              bottom: false,
+              child: InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const NoConnectionScreen()),
+                  );
+                },
+                child: Container(
+                  width: double.infinity,
+                  color: AppColors.warningText,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.wifi_off_rounded,
+                          color: Colors.white, size: 18),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'No connection to greenhouse · Showing cached data (auto-reconnecting...)',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: Colors.white, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // M5 Global Live In-App Alert Banner (tapping opens AlertDetailScreen!)
+          if (_activeAlertBanner != null)
+            SafeArea(
+              top: _isOnline,
+              bottom: false,
+              child: InkWell(
+                onTap: () {
+                  final alert = _activeAlertBanner!;
+                  setState(() => _activeAlertBanner = null);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AlertDetailScreen(alert: alert),
+                    ),
+                  );
+                },
+                child: Container(
+                  width: double.infinity,
+                  color: _activeAlertBanner!.type == 'critical'
+                      ? AppColors.criticalText
+                      : AppColors.primaryGreen,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.notifications_active,
+                          color: AppColors.sunnyYellow, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _activeAlertBanner!.title,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            const Text(
+                              'Tap to open alert & take action',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        icon: const Icon(Icons.close,
+                            color: Colors.white70, size: 18),
+                        onPressed: () {
+                          setState(() => _activeAlertBanner = null);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          Expanded(
+            child: IndexedStack(
+              index: _currentIndex,
+              children: screens,
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,

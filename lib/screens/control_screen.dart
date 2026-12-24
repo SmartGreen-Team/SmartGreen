@@ -202,15 +202,21 @@ class _ControlScreenState extends State<ControlScreen> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      isAutoMode
-                          ? 'Above 30°C, vents open. Below 35% soil moisture, watering starts — even when you\'re away.'
-                          : 'You directly control irrigation, roof ventilation, and grow lights. Every switch syncs to Firestore immediately.',
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.88),
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
+                    StreamBuilder<GreenhouseSettings>(
+                      stream: _service.getSettingsStream(),
+                      builder: (context, sSnap) {
+                        final s = sSnap.data ?? _service.currentSettings;
+                        return Text(
+                          isAutoMode
+                              ? 'Active rules: Above ${s.formatTemp(s.maxTemp)}, vents open. Below ${s.minSoilMoisture.toInt()}% soil moisture, irrigation turns ON automatically.'
+                              : 'You directly control irrigation, roof ventilation, and grow lights. Every switch syncs to Firestore immediately.',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.88),
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

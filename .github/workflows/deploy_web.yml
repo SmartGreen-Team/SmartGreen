@@ -50,5 +50,5 @@ jobs:
       - name: Upload SmartGreen APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SmartGreen-Week4-APK
+          name: SmartGreen-Final-APK
           path: build/app/outputs/flutter-apk/app-release.apk
