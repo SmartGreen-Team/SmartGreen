@@ -21,7 +21,7 @@ Student project, APEC PetroTechnic.
 
 ## Deliverables & Documentation
 
-- 🌐 **Live Working App (Web / iPhone PWA):** [https://sususupernova25.github.io/SmartGreen/](https://sususupernova25.github.io/SmartGreen/)
+- 🌐 **Live Working App (Web / iPhone PWA):** [https://smartgreen-team.github.io/SmartGreen/](https://smartgreen-team.github.io/SmartGreen/)
 - 📄 **Google Docs — Памятка для команды:** [SmartGreen Google Doc](https://docs.google.com/document/d/1EP-5aU9Sq6obncd25uNDSw6udTVA61RSjYy-1nX6b7w/edit)
 - 📄 **Week 1 Project Charter (PDF, 2 pages):** [SmartGreen_Project_Charter.pdf](week%201/SmartGreen_Project_Charter.pdf) &middot; *([Word version](week%201/SmartGreen_Project_Charter.docx))*
 - 📐 **Week 2 Architecture Diagram & Data Structure:** [SmartGreen_Diagram_Data_Stack.pdf](week%202/SmartGreen_Diagram_Data_Stack.pdf)

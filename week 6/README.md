@@ -3,7 +3,7 @@
 > **Проект:** SmartGreen — Умная теплица (APEC PetroTechnic)  
 > **Финальная презентация (8 слайдов, 16:9):** [SmartGreen_Week6_Presentation.pdf](SmartGreen_Week6_Presentation.pdf)  
 > **Сценарий демо-видео (2–3 мин):** [DEMO_VIDEO_SCRIPT.md](DEMO_VIDEO_SCRIPT.md)  
-> **Живое приложение:** [https://sususupernova25.github.io/SmartGreen/](https://sususupernova25.github.io/SmartGreen/)
+> **Живое приложение:** [https://smartgreen-team.github.io/SmartGreen/](https://smartgreen-team.github.io/SmartGreen/)
 
 ---
 

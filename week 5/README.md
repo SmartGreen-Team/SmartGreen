@@ -2,7 +2,7 @@
 
 > **Проект:** SmartGreen — Умная теплица (APEC PetroTechnic)  
 > **Презентация защиты (10 слайдов, 16:9):** [SmartGreen_Week5_Presentation.pdf](SmartGreen_Week5_Presentation.pdf)  
-> **Живое приложение:** [https://sususupernova25.github.io/SmartGreen/](https://sususupernova25.github.io/SmartGreen/)
+> **Живое приложение:** [https://smartgreen-team.github.io/SmartGreen/](https://smartgreen-team.github.io/SmartGreen/)
 
 ---
 
