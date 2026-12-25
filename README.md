@@ -115,7 +115,7 @@ Security rule: each user can read and write only the greenhouse where `ownerId` 
 1. Install [Flutter](https://docs.flutter.dev/get-started/install) and Android Studio with an emulator.
 2. Clone the repository:
    ```bash
-   git clone https://github.com/sususupernova25/SmartGreen.git
+   git clone https://github.com/SmartGreen-Team/SmartGreen.git
    cd SmartGreen
    ```
 3. Install dependencies:
